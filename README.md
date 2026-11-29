@@ -1,4 +1,4 @@
-# Poker: Networked Five-Card Draw
+# Poker: Networked Five-cards.Card Draw
 
 ## 1. Project overview
 
@@ -13,18 +13,18 @@ The server owns the whole game: it shuffles the deck, deals cards, validates eve
 | `poker-server` | Connections, sessions, player ↔ connection binding, command handling, event broadcast | `poker-model`, `poker-common` |
 | `poker-client` | Text UI, sending commands, receiving server events | `poker-common` |
 
-## 3. Game rules (contract)
+## 3. game.Game rules (contract)
 
 Variant: **five-card draw**, 2–4 players, fixed-limit betting.
 Sources: [Poker pięciokartowy dobierany (Wikipedia)](https://pl.wikipedia.org/wiki/Poker_pi%C4%99ciokartowy_dobierany).
 
-### 3.1 Deck and cards
+### 3.1 cards.Deck and cards
 - Standard 52-card deck, no jokers. Ranks 2–A, four suits.
-- `Rank`, `Suit` and `Card` are immutable value objects. Suit has **no** effect on hand strength.
+- `Rank`, `Suit` and `Card` are immutable value objects. cards.Suit has **no** effect on hand strength.
 - The deck is shuffled by the server only. In tests a fixed deck order or a seeded `Random` is injected.
 - No card appears twice in the deck or across hands, the stock and the discard pile.
 
-### 3.2 Hand ranking (high to low)
+### 3.2 game.Hand ranking (high to low)
 1. Straight flush (a royal flush is simply the highest straight flush)
 2. Four of a kind
 3. Full house
@@ -68,7 +68,7 @@ Simplification was allowed by the teacher on the Microsoft Teams chat.
 - **Tie:** the pot is split equally between the tied players. Indivisible remainder chips go one each to the tied players in seat order starting from seat 0. No chip is created or lost.
 - **Chip invariant (checked after every payout):** `sum(player stacks) + pot == players × startingChips`.
 
-### 3.6 Game flow
+### 3.6 game.Game flow
 
 ```
 LOBBY -> ANTE -> DEAL -> BET1 -> DRAW -> BET2 -> SHOWDOWN -> PAYOUT -> END
@@ -77,16 +77,16 @@ Shortcut: in BET1 / DRAW / BET2, when only one player remains -> PAYOUT -> END
 Disconnect: a player who disconnects is treated as a fold (see 3.8)
 ```
 
-### 3.7 Action table (engine level)
+### 3.7 game.Action table (engine level)
 
-| Action | Phase | Who | Conditions | Effect |
+| game.Action | game.Phase | Who | Conditions | Effect |
 |---|---|---|---|---|
 | JOIN | LOBBY | any new player | free seat, game not full | Seat assigned, player ID issued |
 | CHECK | BET1 / BET2 | player to move | no pending bet | Turn passes |
 | BET | BET1 / BET2 | player to move | no pending bet, enough chips | Pot += bet size, bet becomes pending |
 | CALL | BET1 / BET2 | player to move | bet pending, enough chips | Pot += difference |
 | RAISE | BET1 / BET2 | player to move | bet pending, raise cap not reached, enough chips | Pot += call + raise |
-| FOLD | BET1 / BET2 | player to move | – | Player leaves the hand |
+| FOLD | BET1 / BET2 | player to move | – | game.Player leaves the hand |
 | DRAW | DRAW | player to move | ≤ 3 distinct valid indices | Cards replaced, turn passes |
 
 Every action is validated **before** any state change. A rejected action leaves the hand, the pot and the turn exactly as they were.
@@ -104,7 +104,7 @@ Every action is validated **before** any state change. A rejected action leaves 
 | Number of cards drawn by others | Everyone |
 | Pot, stacks, phase, whose turn | Everyone |
 | Hands at showdown | Everyone, only for players who did not fold |
-| Deck order, stock, discard pile | Nobody (server only) |
+| cards.Deck order, stock, discard pile | Nobody (server only) |
 
 ## 4. Protocol (summary)
 
@@ -158,8 +158,8 @@ mvn javadoc:javadoc          # generated API docs
 
 | ID | Scope | Status |
 |---|---|---|
-| P-T1 | Deck and deal: 52 unique cards; 2, 3 and 4 players without duplicates; draw per the rules | ☐ |
-| P-T2 | Hand evaluation: all categories, in-category comparison, kickers, ties, ace high/low, invalid straights | ☐ |
+| P-T1 | cards.Deck and deal: 52 unique cards; 2, 3 and 4 players without duplicates; draw per the rules | ☐ |
+| P-T2 | game.Hand evaluation: all categories, in-category comparison, kickers, ties, ace high/low, invalid straights | ☐ |
 | P-T3 | Full hand: phases, ante, betting, end by folds or showdown, chip conservation | ☐ |
 | P-T4 | Domain errors: out of turn/phase, bad stake, no chips, invalid or duplicate draw indices; state unchanged | ☐ |
 | P-T5 | Parser and replies: every message type, missing/invalid parameters, unknown action or ID | ☐ |

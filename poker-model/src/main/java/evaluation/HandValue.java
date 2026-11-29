@@ -1,3 +1,7 @@
+package evaluation;
+
+import cards.Card;
+
 import java.util.List;
 import java.util.Objects;
 
@@ -7,7 +11,7 @@ import java.util.Objects;
  * <p><strong>Responsibility:</strong> Makes two hands comparable. It is a different contract
  * from {@link Card#compareTo}: suits never decide a comparison here.</p>
  *
- * <p><strong>Tie-breaking values:</strong> Rank values (2-14, ace = 14) ordered from the most to the
+ * <p><strong>Tie-breaking values:</strong> cards.Rank values (2-14, ace = 14) ordered from the most to the
  * least important, for example {@code [pair, kicker1, kicker2, kicker3]} for one pair or
  * {@code [trips, pair]} for a full house. A straight holds only its top card (5 for A-2-3-4-5).</p>
  *

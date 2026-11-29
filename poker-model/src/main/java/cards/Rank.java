@@ -1,3 +1,5 @@
+package cards;
+
 public enum Rank {
     ACE(14),
     KING(13),

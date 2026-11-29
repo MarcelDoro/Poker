@@ -1,3 +1,5 @@
+package evaluation;
+
 public enum HandCategory {
     HIGH_CARD,
     ONE_PAIR,

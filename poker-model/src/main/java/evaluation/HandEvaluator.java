@@ -1,3 +1,7 @@
+package evaluation;
+
+import cards.Card;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -51,7 +55,7 @@ public final class HandEvaluator {
         for (Card card : hand) {
             counts.merge(card.rank().getValue(), 1, Integer::sum);
         }
-        // Rank values grouped by how often they occur: bigger groups first, then higher rank first.
+        // cards.Rank values grouped by how often they occur: bigger groups first, then higher rank first.
         List<Integer> groups = new ArrayList<>(counts.keySet());
         groups.sort((a, b) -> {
             int bySize = Integer.compare(counts.get(b), counts.get(a));

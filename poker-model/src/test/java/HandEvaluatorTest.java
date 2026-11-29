@@ -1,3 +1,9 @@
+import cards.Card;
+import cards.Rank;
+import cards.Suit;
+import evaluation.HandCategory;
+import evaluation.HandEvaluator;
+import evaluation.HandValue;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -198,7 +204,7 @@ class HandEvaluatorTest {
 
     @Test
     void suitNeverBreaksATie() {
-        // Spades are higher than clubs in Card.compareTo, but not in poker.
+        // Spades are higher than clubs in cards.Card.compareTo, but not in poker.
         assertTie("KS QS 9H 5D 2C", "KC QC 9D 5H 2S");
     }
 

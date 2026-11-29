@@ -1,3 +1,5 @@
+package cards;
+
 public enum Suit {
     SPADES(4),
     HEARTS(3),

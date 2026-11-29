@@ -1,3 +1,5 @@
+package cards;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -22,7 +24,7 @@ public final class Deck {
         return new Deck(all);
     }
 
-    /** Deck with a fixed order (first element is drawn first). For tests. */
+    /** cards.Deck with a fixed order (first element is drawn first). For tests. */
     public static Deck ofOrder(List<Card> order) {
         List<Card> reversed = new ArrayList<>(order);
         Collections.reverse(reversed);   // draw() takes from the end
@@ -32,7 +34,7 @@ public final class Deck {
     /** Removes and returns the top card. */
     public Card draw() {
         if (cards.isEmpty()) {
-            throw new IllegalStateException("Deck is empty");
+            throw new IllegalStateException("cards.Deck is empty");
         }
         return cards.removeLast();
     }

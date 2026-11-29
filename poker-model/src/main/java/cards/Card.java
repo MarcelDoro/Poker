@@ -1,3 +1,5 @@
+package cards;
+
 import java.util.Objects;
 
 public record Card(Rank rank, Suit suit) implements Comparable<Card> {

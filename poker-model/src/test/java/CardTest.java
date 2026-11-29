@@ -1,3 +1,6 @@
+import cards.Card;
+import cards.Rank;
+import cards.Suit;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
