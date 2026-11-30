@@ -72,7 +72,7 @@ public final class Player {
             throw new IllegalArgumentException("Amount must not be negative");
         }
         if (amount > chips) {
-            throw new InsufficientChipsException("game.Player " + id + " has " + chips + " chips, needs " + amount);
+            throw new InsufficientChipsException("Player " + id + " has " + chips + " chips, needs " + amount);
         }
         chips -= amount;
     }

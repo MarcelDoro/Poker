@@ -1,9 +1,8 @@
+package evaluation;
+
 import cards.Card;
 import cards.Rank;
 import cards.Suit;
-import evaluation.HandCategory;
-import evaluation.HandEvaluator;
-import evaluation.HandValue;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;

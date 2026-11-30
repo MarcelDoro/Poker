@@ -24,7 +24,7 @@ public final class Deck {
         return new Deck(all);
     }
 
-    /** cards.Deck with a fixed order (first element is drawn first). For tests. */
+    /** Deck with a fixed order (first element is drawn first). For tests. */
     public static Deck ofOrder(List<Card> order) {
         List<Card> reversed = new ArrayList<>(order);
         Collections.reverse(reversed);   // draw() takes from the end

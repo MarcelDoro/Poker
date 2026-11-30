@@ -7,6 +7,7 @@ import evaluation.HandValue;
 import exceptions.IllegalDrawException;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -21,9 +22,11 @@ import java.util.Set;
  *
  * <p><strong>Mutability:</strong> Mutable only through the package-private {@code exchange}.</p>
  */
-public record Hand(List<Card> cards) {
+public final class Hand {
 
     public static final int SIZE = 5;
+
+    private final List<Card> cards;
 
     /**
      * Creates a hand.
@@ -47,9 +50,8 @@ public record Hand(List<Card> cards) {
      *
      * @return an unmodifiable snapshot of the current cards
      */
-    @Override
     public List<Card> cards() {
-        return List.copyOf(cards);
+        return Collections.unmodifiableList(new ArrayList<>(cards));
     }
 
     /**
@@ -90,7 +92,7 @@ public record Hand(List<Card> cards) {
         Set<Integer> seen = new HashSet<>();
         for (int index : indices) {
             if (index < 0 || index >= SIZE) {
-                throw new IllegalDrawException("cards.Card index out of range: " + index);
+                throw new IllegalDrawException("Card index out of range: " + index);
             }
             if (!seen.add(index)) {
                 throw new IllegalDrawException("Duplicate card index: " + index);
