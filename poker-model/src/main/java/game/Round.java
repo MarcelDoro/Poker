@@ -56,6 +56,16 @@ final class Round {
     }
 
     /**
+     * Chips a seat must add to match the current bet.
+     *
+     * @param seat seat number
+     * @return the gap between the current bet and what the seat has put in; 0 if there is nothing to match
+     */
+    int owed(int seat) {
+        return currentBet - contributed[seat];
+    }
+
+    /**
      * Checks a move and returns what it costs, without changing anything.
      *
      * @throws OutOfTurnException  if it is not this seat's turn

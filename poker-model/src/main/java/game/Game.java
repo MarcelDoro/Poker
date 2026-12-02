@@ -241,6 +241,21 @@ public final class Game {
     }
 
     /**
+     * Chips the player must add to stay in the current betting round.
+     *
+     * @param playerId the player
+     * @return the amount a call costs; 0 when nothing is pending or outside a betting phase
+     * @throws InvalidMoveException if the player is unknown
+     */
+    public int toCall(int playerId) {
+        int seat = state.seatOf(playerId);
+        if (state.phase() != Phase.BET1 && state.phase() != Phase.BET2) {
+            return 0;
+        }
+        return round.owed(seat);
+    }
+
+    /**
      * Builds what the given player may see: their own cards, and other players' cards only after a showdown and
      * only if those players did not fold.
      */

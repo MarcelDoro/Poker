@@ -112,6 +112,27 @@ class GameTest {
     }
 
     @Test
+    void toCallIsWhatAPlayerMustAddToStayIn() {
+        Game game = twoPlayerShowdownGame();
+        assertEquals(0, game.toCall(0));                 // lobby
+        game.start();
+        assertEquals(0, game.toCall(0));
+        assertEquals(0, game.toCall(1));
+
+        game.bet(0);
+        assertEquals(0, game.toCall(0));
+        assertEquals(5, game.toCall(1));
+        game.raise(1);
+        assertEquals(5, game.toCall(0));
+        assertEquals(0, game.toCall(1));
+        game.call(0);
+
+        assertEquals(Phase.DRAW, game.phase());
+        assertEquals(0, game.toCall(0));                 // not a betting phase
+        assertThrows(InvalidMoveException.class, () -> game.toCall(99));
+    }
+
+    @Test
     void handEndingWithAFoldSkipsDrawAndShowdown() {
         Game game = twoPlayerShowdownGame();
         game.start();
@@ -297,8 +318,8 @@ class GameTest {
         game.draw(0, draw(2, 3, 4));
 
         GameView afterDraw = game.viewFor(1);
-        assertEquals(3, afterDraw.players().getFirst().cardsDrawn());   // the number is public...
-        assertTrue(afterDraw.players().getFirst().cards().isEmpty());   // ...the cards are not
+        assertEquals(3, afterDraw.players().get(0).cardsDrawn());   // the number is public...
+        assertTrue(afterDraw.players().get(0).cards().isEmpty());   // ...the cards are not
         assertEquals(Phase.DRAW, afterDraw.phase());
         assertEquals(1, afterDraw.playerToAct());
         assertEquals(12, afterDraw.pot());
@@ -321,7 +342,7 @@ class GameTest {
         assertEquals(TestCards.cards("KS QD 9C 5H 2C"), view.players().get(0).cards());
         assertEquals(TestCards.cards("KH QC 9S 5D 2D"), view.players().get(1).cards());
         assertTrue(view.players().get(2).cards().isEmpty());      // folded: never shown
-        assertEquals(5, game.viewFor(2).players().get(2).cards().size());   // but it is still their own hand
+        assertTrue(game.viewFor(2).players().get(2).cards().size() == 5);   // but it is still their own hand
     }
 
     @Test
@@ -331,8 +352,8 @@ class GameTest {
         game.bet(0);
         game.fold(1);
 
-        assertTrue(game.viewFor(1).players().getFirst().cards().isEmpty());
-        assertEquals(5, game.viewFor(0).players().getFirst().cards().size());
+        assertTrue(game.viewFor(1).players().get(0).cards().isEmpty());
+        assertEquals(5, game.viewFor(0).players().get(0).cards().size());
     }
 
     // ------------------------------------------------------------ Disconnects

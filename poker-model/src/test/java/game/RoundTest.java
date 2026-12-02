@@ -22,6 +22,20 @@ class RoundTest {
     }
 
     @Test
+    void owedIsTheGapToTheCurrentBet() {
+        Round round = threeSeats();
+        assertEquals(0, round.owed(0));
+
+        round.apply(0, BET);
+        assertEquals(0, round.owed(0));
+        assertEquals(5, round.owed(1));
+        round.apply(1, RAISE);
+        assertEquals(5, round.owed(0));    // has 5 in, the bet is now 10
+        assertEquals(0, round.owed(1));
+        assertEquals(10, round.owed(2));
+    }
+
+    @Test
     void startsAtTheFirstActiveSeat() {
         assertEquals(0, threeSeats().currentSeat());
         assertEquals(1, new Round(new boolean[]{false, true, true}, 5, 2).currentSeat());

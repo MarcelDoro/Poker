@@ -4,7 +4,7 @@ Text protocol over TCP. The server is authoritative: clients only send requests,
 
 ## 1. Framing and line format
 
-One message is one line of UTF-8 text ending with LF (`\n`). TCP delivers a stream, so a read may contain part of a line or several lines. The receiver collects bytes until LF and only then decodes the complete line, which also keeps a UTF-8 character that was split between two reads intact. A line is at most 200 bytes (without the LF); a longer line is rejected with `ERR CODE=LINE_TOO_LONG`.
+One message is one line of UTF-8 text ending with LF (`\n`). TCP delivers a stream, so a read may contain part of a line or several lines. The receiver collects bytes until LF and only then decodes the complete line, which also keeps a UTF-8 character that was split between two reads intact. A line is at most 200 bytes (without the LF); a longer line is rejected with `ERR CODE=LINE_TOO_LONG` and the server closes the connection, because the start of the next line can no longer be found. The same happens with a line that is not valid UTF-8 (`ERR CODE=BAD_SYNTAX`). A CR directly before the LF is ignored, so `telnet` works; the server always sends LF only.
 
 ```
 line      = game, " ", player, " ", action, { " ", key, "=", value }, LF ;
@@ -15,7 +15,7 @@ key       = upper-case letters and "_" ;
 value     = one or more characters without whitespace ;
 ```
 
-Actions and keys are case-sensitive and upper case. Values contain no spaces; lists are separated by commas. Player names are 1-20 characters, may contain UTF-8 letters and digits, and may not contain spaces.
+Actions and keys are case-sensitive and upper case. Values contain no spaces; lists are separated by commas. Player names are 1-20 characters made of letters (any UTF-8 letter), digits, `_` and `-`; they contain no spaces.
 
 ### Where `-` is used
 
@@ -91,7 +91,8 @@ Before ids exist the prefix is `- -`, for example `- - ERR CODE=UNKNOWN_ACTION`.
 | `MISSING_PARAMETER` | a required key is absent | parser |
 | `UNKNOWN_PARAMETER` | a key the action does not accept | parser |
 | `DUPLICATE_PARAMETER` | the same key twice | parser |
-| `BAD_VALUE` | wrong type or range (not a number, `PLAYERS=7`, index 9, blank name) | parser |
+| `BAD_SYNTAX` | the line is not `GAME PLAYER ACTION [KEY=VALUE ...]` (empty or missing fields, a parameter without `=`, control characters, invalid UTF-8) | parser / framing |
+| `BAD_VALUE` | wrong type or range (not a number, `PLAYERS=7`, `VERSION=0`, a malformed index list such as `1,,2`, a name with forbidden characters) | parser |
 | `BAD_ID` | game or player id is not `-` or `g`/`p` plus digits | parser |
 | `LINE_TOO_LONG` | more than 200 bytes before LF | framing |
 | `HELLO_REQUIRED` / `ALREADY_GREETED` / `UNSUPPORTED_VERSION` | handshake problems | server |
@@ -116,7 +117,7 @@ Public events (PLAYER = `-`) go to every player in the game, in the order the ch
 | `g1 pN WELCOME` | the new player | `GAME`, `PLAYER` |
 | `g1 - PLAYER_JOINED` | everybody | `PLAYER`, `NAME` |
 | `g1 - PLAYER_LEFT` | everybody | `PLAYER` |
-| `g1 - STARTED` | everybody | `PLAYERS` (list of ids in seat order), `ANTE` |
+| `g1 - STARTED` | everybody | `PLAYERS` (`id:name` pairs in seat order, so everybody learns the names), `ANTE` |
 | `g1 pN HAND` | only the owner | `CARDS` (five cards); sent after the deal and again after each of your own draws |
 | `g1 - PHASE` | everybody | `NAME` (a phase) |
 | `g1 - TURN` | everybody | `PLAYER` (who must act), `PHASE`, `TO_CALL` (chips the player must add to stay in; 0 in the draw phase) |
@@ -151,7 +152,7 @@ Bob   -> g1 - JOIN NAME=Bob
          g1 - PLAYER_JOINED PLAYER=p2 NAME=Bob                 (to Alice and Bob)
 Alice -> g1 p1 START
          g1 p1 OK ACTION=START
-         g1 - STARTED PLAYERS=p1,p2 ANTE=1                     (to everybody)
+         g1 - STARTED PLAYERS=p1:Alice,p2:Bob ANTE=1           (to everybody)
          g1 p1 HAND CARDS=AS,AH,7D,4C,2S                       (only Alice)
          g1 p2 HAND CARDS=KS,KH,9D,5C,3S                       (only Bob)
          g1 - PHASE NAME=BET1
@@ -201,6 +202,8 @@ Bob -> g1 p2 BET AMOUNT=10
 | Lobby (`LEAVE` or closed connection) | The seat is freed; the game stays open for new players. If the initiator left, the next player becomes initiator. If nobody is left, the game is removed. | `PLAYER_LEFT` |
 | During a hand | The player folds. If it was their turn, the turn passes on. If one player is left, they win the pot without a showdown. | `PLAYER_LEFT`, then `PAYOUT`, `END REASON=DISCONNECT` or the normal next events |
 | After the hand (`END`) | Nothing changes. | none |
+
+After `END` the game is removed and every connection that was in it goes back to the stage after `HELLO`: it can `CREATE` or `JOIN` another game on the same connection, without a new `HELLO`.
 
 The server keeps running after any disconnect. A client whose write fails or times out is treated as disconnected, so one slow client cannot block the others.
 
