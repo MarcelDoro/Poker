@@ -113,6 +113,28 @@ Text, UTF-8, one message per line (`\n`). A message may arrive split across read
 Messages before IDs are assigned: `CREATE`, `JOIN`, and their confirmations. After that: `GAME_ID PLAYER_ID ACTION [PARAMS...]`.
 The player ID sent by a client is checked against the connection it came from; it does not authorize a move for another player.
 
+### 4.1 Disconnect policy
+
+One rule covers every case: **a connection that ends is treated as that player leaving the game.** The server decides the outcome itself and tells the others with public events; nobody has to wait for a timeout.
+
+| Situation | What the server does | What the others see |
+|---|---|---|
+| **Lobby**, a player disconnects or sends `LEAVE` | The seat is freed. If it was the initiator, the next player becomes the initiator. A game with no players left is removed. | `PLAYER_LEFT` |
+| **Hand in progress**, a player disconnects (on turn or not) | The player folds. | `PLAYER_LEFT`; if it was that player's turn (betting or draw), the next `TURN` follows |
+| **Hand in progress**, only one player is left | The last player wins the pot (no showdown). | `PAYOUT`, then `END REASON=DISCONNECT` |
+| **Hand in progress**, a player who is not on turn leaves | Nothing changes for the turn: nobody is asked to act again. | `PLAYER_LEFT` only |
+| Any time, a client sends `QUIT` | Same as a disconnect, and the server closes the connection. | as above |
+| Any time, a client sends a line that is too long or not valid UTF-8 | The server answers with `ERR` and closes the connection, because the next message can no longer be found. Then as a disconnect. | as above |
+| Any time, a client stops reading (slow or dead) | Messages for each client wait in a queue of 256 lines. When it is full the connection is dropped, and the player is treated as disconnected. No other player is held up. | as above |
+
+After a game ends (`END`), the game is removed from the server and its connections go back to the state after `HELLO`. They can `CREATE` or `JOIN` again on the same connection, so the next game (for example 3 players, then 4) needs no restart. A hand in which somebody disconnected always ends with `END REASON=DISCONNECT`, even if it finishes by another fold. After a normal end the reason is `NORMAL` (showdown) or `FOLDS` (everyone else folded).
+
+Resources: when a connection ends, its socket is closed, its sender task stops, and the session is removed from the server. The server never waits for a dead client. The identity of a player is the connection, so a new connection can not take over a seat; automatic reconnection and heartbeat are out of scope.
+
+Secrets: the deck is shuffled with `SecureRandom` on the server only. The server never sends or logs the stock, the discard pile or a seed. Fixed decks exist only in tests.
+
+Tests: `ServerSessionTest` (`aDroppedConnectionInTheLobbyFreesTheSeat...`, `aPlayerWhoLeavesTheLobby...`, `whenThePlayerOnTurnDisconnects...`, `whenThePlayerNotOnTurnDisconnects...`, `aDisconnectDuringTheDraw...`, `quitLeavesTheGame...`), `ServerSlowClientTest` (a client that stops reading), `ServerMultiGameTest` (`aFinishedGameIsRemovedFromTheServer`, 3 then 4 players).
+
 The full table (direction, parameters and types, allowed phase, success reply, errors) will be in `docs/protocol.md` (TODO).
 Syntax errors are reported by the parser; well-formed but illegal moves (wrong turn, wrong phase, invalid stake or draw) come back from the engine as separate domain errors.
 
