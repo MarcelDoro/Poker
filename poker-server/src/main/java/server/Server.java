@@ -4,8 +4,10 @@ import cards.Deck;
 import game.GameConfig;
 
 import java.io.IOException;
-import java.net.ServerSocket;
-import java.net.Socket;
+import java.net.InetSocketAddress;
+import java.net.StandardSocketOptions;
+import java.nio.channels.ServerSocketChannel;
+import java.nio.channels.SocketChannel;
 import java.security.SecureRandom;
 import java.util.Map;
 import java.util.Set;
@@ -42,7 +44,7 @@ public final class Server implements AutoCloseable {
     private static final int MAX_GAMES = 1000;
     private static final int OUTBOX_CAPACITY = 256;
 
-    private final ServerSocket serverSocket;
+    private final ServerSocketChannel serverChannel;
     private final int defaultPlayers;
     private final Supplier<Deck> decks;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
@@ -67,7 +69,13 @@ public final class Server implements AutoCloseable {
         }
         this.defaultPlayers = defaultPlayers;
         this.decks = decks;
-        this.serverSocket = new ServerSocket(port);
+        this.serverChannel = ServerSocketChannel.open();
+        try {
+            serverChannel.bind(new InetSocketAddress(port));
+        } catch (IOException e) {
+            serverChannel.close();
+            throw e;
+        }
     }
 
     /**
@@ -87,7 +95,11 @@ public final class Server implements AutoCloseable {
      * @return the local port
      */
     public int port() {
-        return serverSocket.getLocalPort();
+        try {
+            return ((InetSocketAddress) serverChannel.getLocalAddress()).getPort();
+        } catch (IOException e) {
+            throw new IllegalStateException("the server channel has no address", e);
+        }
     }
 
     /** Starts accepting connections; returns at once. */
@@ -105,7 +117,7 @@ public final class Server implements AutoCloseable {
     public void close() {
         closing = true;
         try {
-            serverSocket.close();
+            serverChannel.close();
         } catch (IOException e) {
             LOG.log(System.Logger.Level.WARNING, "closing the listening socket failed", e);
         }
@@ -129,9 +141,9 @@ public final class Server implements AutoCloseable {
     private void acceptLoop() {
         while (!closing) {
             try {
-                Socket socket = serverSocket.accept();
-                socket.setTcpNoDelay(true);
-                Session session = new Session(this, socket, OUTBOX_CAPACITY);
+                SocketChannel channel = serverChannel.accept();
+                channel.setOption(StandardSocketOptions.TCP_NODELAY, true);
+                Session session = new Session(this, channel, OUTBOX_CAPACITY);
                 sessions.add(session);
                 executor.execute(() -> session.run(executor));
             } catch (IOException e) {
@@ -139,7 +151,7 @@ public final class Server implements AutoCloseable {
                     return;
                 }
                 LOG.log(System.Logger.Level.WARNING, "accept failed", e);
-                if (serverSocket.isClosed()) {
+                if (!serverChannel.isOpen()) {
                     return;
                 }
             }

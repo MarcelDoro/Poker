@@ -9,8 +9,7 @@ import protocol.Request;
 import protocol.ServerMessages;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.net.Socket;
+import java.nio.channels.SocketChannel;
 
 /**
  * One client connection: reads lines, checks the session rules and passes game commands to the game table.
@@ -28,7 +27,7 @@ final class Session {
     private static final int SUPPORTED_VERSION = 1;
 
     private final Server server;
-    private final Socket socket;
+    private final SocketChannel channel;
     private final Outbox outbox;
     private final LineFramer framer = new LineFramer();
 
@@ -39,10 +38,10 @@ final class Session {
     private volatile String gameRef = "-";
     private volatile String playerRef = "-";
 
-    Session(Server server, Socket socket, int outboxCapacity) throws IOException {
+    Session(Server server, SocketChannel channel, int outboxCapacity) {
         this.server = server;
-        this.socket = socket;
-        this.outbox = new Outbox(socket.getOutputStream(), outboxCapacity, this::closeSocket);
+        this.channel = channel;
+        this.outbox = new Outbox(channel, outboxCapacity, this::closeChannel);
     }
 
     // -------------------------------------------------------------- Lifetime
@@ -51,15 +50,8 @@ final class Session {
     void run(java.util.concurrent.Executor writers) {
         writers.execute(outbox::run);
         try {
-            // Not closed here: closing the input stream would close the socket before the queued lines are written.
-            InputStream in = socket.getInputStream();
-            byte[] buffer = new byte[1024];
-            int read;
-            while ((read = in.read(buffer)) != -1) {
-                for (String line : framer.feed(buffer, 0, read)) {
-                    handleLine(line);
-                }
-            }
+            // The channel is not closed here: that would cut off the lines still queued for this client.
+            ChannelLines.read(channel, framer, this::handleLine);
         } catch (ProtocolException e) {
             // framing errors cannot be recovered: tell the client and close
             send(ServerMessages.error(gameRef, playerRef, e.code()));
@@ -80,9 +72,9 @@ final class Session {
         outbox.abort();
     }
 
-    private void closeSocket() {
+    private void closeChannel() {
         try {
-            socket.close();
+            channel.close();
         } catch (IOException e) {
             // already closed
         }

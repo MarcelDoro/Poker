@@ -5,6 +5,9 @@ import org.junit.jupiter.api.Test;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
+import java.nio.channels.WritableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -28,7 +31,7 @@ class OutboxTest {
     void linesAreWrittenInTheOrderTheyWereQueued() throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         AtomicInteger stops = new AtomicInteger();
-        Outbox outbox = new Outbox(out, 100, stops::incrementAndGet);
+        Outbox outbox = new Outbox(Channels.newChannel(out), 100, stops::incrementAndGet);
         Thread writer = start(outbox);
 
         for (int i = 0; i < 50; i++) {
@@ -48,7 +51,7 @@ class OutboxTest {
     @Test
     void closeAfterFlushWritesEverythingQueuedBeforeIt() throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        Outbox outbox = new Outbox(out, 10, () -> { });
+        Outbox outbox = new Outbox(Channels.newChannel(out), 10, () -> { });
         Thread writer = start(outbox);
 
         outbox.send("ERR one");
@@ -61,7 +64,7 @@ class OutboxTest {
 
     @Test
     void nothingCanBeQueuedAfterClosing() throws Exception {
-        Outbox outbox = new Outbox(new ByteArrayOutputStream(), 10, () -> { });
+        Outbox outbox = new Outbox(Channels.newChannel(new ByteArrayOutputStream()), 10, () -> { });
         Thread writer = start(outbox);
 
         outbox.closeAfterFlush();
@@ -73,7 +76,7 @@ class OutboxTest {
     @Test
     void multiByteTextIsWrittenAsUtf8() throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        Outbox outbox = new Outbox(out, 10, () -> { });
+        Outbox outbox = new Outbox(Channels.newChannel(out), 10, () -> { });
         Thread writer = start(outbox);
 
         outbox.send("g1 - PLAYER_JOINED PLAYER=p1 NAME=Zażółć");
@@ -106,7 +109,7 @@ class OutboxTest {
     void aClientThatNeverReadsDoesNotBlockTheSenderAndIsDropped() throws Exception {
         StalledStream stream = new StalledStream();
         CountDownLatch stopped = new CountDownLatch(1);
-        Outbox outbox = new Outbox(stream, 4, stopped::countDown);
+        Outbox outbox = new Outbox(Channels.newChannel(stream), 4, stopped::countDown);
         Thread writer = start(outbox);
 
         long begin = System.nanoTime();
@@ -137,7 +140,7 @@ class OutboxTest {
             }
         };
         CountDownLatch stopped = new CountDownLatch(1);
-        Outbox outbox = new Outbox(broken, 10, stopped::countDown);
+        Outbox outbox = new Outbox(Channels.newChannel(broken), 10, stopped::countDown);
         Thread writer = start(outbox);
 
         outbox.send("a");
@@ -151,7 +154,7 @@ class OutboxTest {
     void abortDropsQueuedLinesAndStops() throws Exception {
         StalledStream stream = new StalledStream();
         CountDownLatch stopped = new CountDownLatch(1);
-        Outbox outbox = new Outbox(stream, 10, stopped::countDown);
+        Outbox outbox = new Outbox(Channels.newChannel(stream), 10, stopped::countDown);
         Thread writer = start(outbox);
         outbox.send("a");
         outbox.send("b");
@@ -163,5 +166,64 @@ class OutboxTest {
         stream.release.countDown();
         writer.join(5000);
         assertFalse(writer.isAlive());
+    }
+
+    /** A transport that accepts only a few bytes per call, as a full socket buffer does. */
+    private static final class TrickleChannel implements WritableByteChannel {
+        private final ByteArrayOutputStream received = new ByteArrayOutputStream();
+        private final int[] limits;
+        private int call;
+
+        TrickleChannel(int... limits) {
+            this.limits = limits;
+        }
+
+        @Override
+        public int write(ByteBuffer source) {
+            int limit = limits[call++ % limits.length];
+            int count = Math.min(limit, source.remaining());
+            byte[] part = new byte[count];
+            source.get(part);
+            received.write(part, 0, count);
+            return count;
+        }
+
+        @Override
+        public boolean isOpen() {
+            return true;
+        }
+
+        @Override
+        public void close() {
+        }
+    }
+
+    @Test
+    void aTransportThatAcceptsThreeBytesPerCallStillGetsEveryByteInOrder() throws Exception {
+        TrickleChannel channel = new TrickleChannel(3);
+        Outbox outbox = new Outbox(channel, 10, () -> { });
+        Thread writer = start(outbox);
+
+        outbox.send("g1 - PLAYER_JOINED PLAYER=p1 NAME=Zażółć");
+        outbox.send("g1 - PHASE NAME=DRAW");
+        outbox.closeAfterFlush();
+        writer.join(5000);
+
+        assertEquals("g1 - PLAYER_JOINED PLAYER=p1 NAME=Zażółć\ng1 - PHASE NAME=DRAW\n",
+                channel.received.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void aTransportThatSometimesAcceptsNothingLosesNoBytes() throws Exception {
+        TrickleChannel channel = new TrickleChannel(0, 2, 0, 0, 1, 5);
+        Outbox outbox = new Outbox(channel, 10, () -> { });
+        Thread writer = start(outbox);
+
+        outbox.send("one");
+        outbox.send("two");
+        outbox.closeAfterFlush();
+        writer.join(5000);
+
+        assertEquals("one\ntwo\n", channel.received.toString(StandardCharsets.UTF_8));
     }
 }

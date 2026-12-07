@@ -1,7 +1,8 @@
 package server;
 
 import java.io.IOException;
-import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.channels.WritableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
@@ -24,7 +25,7 @@ final class Outbox {
 
     private static final String CLOSE = new String("<close>");
 
-    private final OutputStream out;
+    private final WritableByteChannel out;
     private final BlockingQueue<String> queue;
     private final Runnable onStop;
     private volatile boolean stopping;
@@ -32,11 +33,11 @@ final class Outbox {
     /**
      * Creates the outbox. Call {@link #run} on a thread of its own to start writing.
      *
-     * @param out      where lines are written
+     * @param out      the channel lines are written to
      * @param capacity how many lines may wait before the client counts as too slow
      * @param onStop   called when sending ends for any reason
      */
-    Outbox(OutputStream out, int capacity, Runnable onStop) {
+    Outbox(WritableByteChannel out, int capacity, Runnable onStop) {
         this.out = out;
         this.queue = new ArrayBlockingQueue<>(capacity);
         this.onStop = onStop;
@@ -77,16 +78,26 @@ final class Outbox {
         onStop.run();
     }
 
+    /**
+     * Writes the whole buffer. A channel may accept only a part of it in one call (a partial write), so the call is
+     * repeated for the bytes that are left. The channel is in blocking mode, where a write waits until at least one
+     * byte is accepted; this is the place that makes sure no byte of a line is lost.
+     */
+    private void writeFully(ByteBuffer bytes) throws IOException {
+        while (bytes.hasRemaining()) {
+            out.write(bytes);
+        }
+    }
+
     /** The writer: takes lines in order and writes them until closed or a write fails. */
     void run() {
         try {
             while (true) {
                 String line = queue.take();
-                if (line == CLOSE) {
+                if (line.equals(CLOSE)) {
                     break;
                 }
-                out.write((line + "\n").getBytes(StandardCharsets.UTF_8));
-                out.flush();
+                writeFully(ByteBuffer.wrap((line + "\n").getBytes(StandardCharsets.UTF_8)));
             }
         } catch (IOException e) {
             // the client is gone or the socket was closed: stop below

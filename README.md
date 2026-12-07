@@ -110,8 +110,11 @@ Every action is validated **before** any state change. A rejected action leaves 
 
 Text, UTF-8, one message per line (`\n`). A message may arrive split across reads, or several may arrive in one read; the parser must not assume one read equals one message.
 
-Messages before IDs are assigned: `CREATE`, `JOIN`, and their confirmations. After that: `GAME_ID PLAYER_ID ACTION [PARAMS...]`.
+Every line is `GAME PLAYER ACTION [KEY=VALUE ...]`. Before a client has ids it writes `-` in their place (`- - HELLO VERSION=1`, `- - CREATE NAME=Alice PLAYERS=3`, `g1 - JOIN NAME=Bob`). In server messages `-` in the player field means a public message for everybody; private messages (`HAND`) and replies carry the id of one player.
 The player ID sent by a client is checked against the connection it came from; it does not authorize a move for another player.
+
+The full table (direction, parameters and types, allowed phase, success reply, errors) is in [`docs/protocol.md`](docs/protocol.md).
+Syntax errors are reported by the parser; well-formed but illegal moves (wrong turn, wrong phase, invalid stake or draw) come back from the engine as separate domain errors.
 
 ### 4.1 Disconnect policy
 
@@ -135,8 +138,17 @@ Secrets: the deck is shuffled with `SecureRandom` on the server only. The server
 
 Tests: `ServerSessionTest` (`aDroppedConnectionInTheLobbyFreesTheSeat...`, `aPlayerWhoLeavesTheLobby...`, `whenThePlayerOnTurnDisconnects...`, `whenThePlayerNotOnTurnDisconnects...`, `aDisconnectDuringTheDraw...`, `quitLeavesTheGame...`), `ServerSlowClientTest` (a client that stops reading), `ServerMultiGameTest` (`aFinishedGameIsRemovedFromTheServer`, 3 then 4 players).
 
-The full table (direction, parameters and types, allowed phase, success reply, errors) will be in `docs/protocol.md` (TODO).
-Syntax errors are reported by the parser; well-formed but illegal moves (wrong turn, wrong phase, invalid stake or draw) come back from the engine as separate domain errors.
+### 4.2 Concurrency model and transport
+
+- **One task per connection.** The server accepts connections on a `ServerSocketChannel` and starts one virtual thread per client (`Session`). A second task per client (`Outbox`) does the writing.
+- **One lock per game** (`GameTable`). A command is validated and applied, and all resulting events are built, while holding the lock of that game only. Two commands for the same game are therefore never validated against the same old state; different games never wait for each other.
+- **Never write to a socket under the lock.** Events are immutable `Message` records. Under the lock they are only put into each recipient's queue (`Outbox`, 256 lines); a single writer task per connection sends them in order. A client that does not read cannot block the game: when its queue is full the connection is dropped and treated as a disconnect.
+- **Connection = identity.** A session is bound to one game and one player when `WELCOME` is sent. The ids in later messages are only checked (`WRONG_IDENTITY`); they never select who acts.
+- **Privacy.** `HAND` goes to its owner only; `STATUS` shows only the asker's cards; hands appear to everybody only in `SHOWDOWN`, for players who did not fold.
+- **Transport: `java.nio` channels in blocking mode** (server: `ServerSocketChannel`/`SocketChannel`; client: `SocketChannel`). No `Selector` is used.
+  - *Partial and merged reads, split UTF-8 characters:* `server.ChannelLines.read` (client: `ClientApp.Session.receive`) reads into a `ByteBuffer` and hands every chunk to `protocol.LineFramer`, which keeps the unfinished end of a line as bytes and decodes only complete lines (so a character cut between two reads is decoded correctly). A line longer than 200 bytes or invalid UTF-8 is a framing error: the server answers `ERR` and closes.
+  - *Partial writes:* `server.Outbox.writeFully` (client: `ClientApp.Link.send`) repeats `write` until the buffer is empty.
+  - *Closing:* closing a channel wakes up a thread blocked in `read` or `accept` with an exception; the session then runs the disconnect policy (4.1). A session never closes its channel before the queued lines are written (`closeAfterFlush`).
 
 ## 5. Building, running and testing
 
@@ -151,25 +163,44 @@ This runs unit and integration tests, generates the JaCoCo coverage report and b
 
 ### Executable JARs
 ```
-poker-server/target/poker-server-<version>-jar-with-dependencies.jar
-poker-client/target/poker-client-<version>-jar-with-dependencies.jar
+poker-server/target/poker-server-1.0-SNAPSHOT-jar-with-dependencies.jar
+poker-client/target/poker-client-1.0-SNAPSHOT-jar-with-dependencies.jar
 ```
-Exact file names depend on the POM version; to be confirmed after the first successful build.
+They are built by the Maven Assembly plugin during `mvn clean verify` (the version part follows the POM version).
 
 ### Run
 ```
-# server: port and default number of players per game (2-4)
-java -jar poker-server/target/poker-server-<version>-jar-with-dependencies.jar --port 5000 --players 3
+# server: default number of players per game (2-4), optional port (default 5555)
+java -jar poker-server/target/poker-server-1.0-SNAPSHOT-jar-with-dependencies.jar 3 [port]
 
-# client (one per player)
-java -jar poker-client/target/poker-client-<version>-jar-with-dependencies.jar --host localhost --port 5000
+# client (one per player): optional host and port (default localhost 5555)
+java -jar poker-client/target/poker-client-1.0-SNAPSHOT-jar-with-dependencies.jar [host [port]]
 ```
-- Default players per game: **3** (server argument `--players`, allowed 2–4). To be adjusted once implemented.
-- Number of players for the next game can be changed with `CREATE <players>`, so a 3-player game and then a 4-player game run without restarting the server. The number is fixed once a game has started.
+- **Default players per game:** the first server argument (2-4). It is the value used when `CREATE` does not give `PLAYERS`.
+- **Changing the number for a new game:** `CREATE NAME=<name> PLAYERS=<2-4>` (in the client: `create <name> <players>`). The number is fixed once a game has started, so a 3-player game and then a 4-player game run in the same server process without a restart.
+- **Client commands:** `create <name> [players]`, `join <game> <name>`, `start`, `check`, `bet`, `call`, `raise`, `fold`, `draw <card numbers 1-5>` or `draw none`, `status`, `leave`, `quit`, `help`. Server events appear on the screen at once, without pressing Enter.
 
 ### Example session
 
-TODO
+Two clients, server started with 2 default players. `>` is what the client sends, `<` what it receives (Alice's view; the HAND line is private):
+
+```
+> - - HELLO VERSION=1                       < - - OK ACTION=HELLO
+> - - CREATE NAME=Alice                     < g1 p1 WELCOME GAME=g1 PLAYER=p1
+                                            < g1 - PLAYER_JOINED PLAYER=p1 NAME=Alice
+                                            < g1 - PLAYER_JOINED PLAYER=p2 NAME=Bob      (Bob did: g1 - JOIN NAME=Bob)
+> g1 p1 START                               < g1 p1 OK ACTION=START
+                                            < g1 - STARTED PLAYERS=p1:Alice,p2:Bob ANTE=1
+                                            < g1 p1 HAND CARDS=AS,AH,7D,4C,2S
+                                            < g1 - PHASE NAME=BET1
+                                            < g1 - TURN PLAYER=p1 PHASE=BET1 TO_CALL=0
+> g1 p1 BET                                 < g1 p1 OK ACTION=BET
+                                            < g1 - MOVED PLAYER=p1 MOVE=BET POT=7
+                                            < g1 - TURN PLAYER=p2 PHASE=BET1 TO_CALL=5
+...                                         < g1 - SHOWDOWN PLAYER=p1 CARDS=... CATEGORY=...
+                                            < g1 - PAYOUT WINNERS=p1:22 STACKS=p1:111,p2:89
+                                            < g1 - END REASON=NORMAL
+```
 
 ### Documentation and reports
 ```
@@ -180,16 +211,16 @@ mvn javadoc:javadoc          # generated API docs
 
 | ID | Scope | Status |
 |---|---|---|
-| P-T1 | cards.Deck and deal: 52 unique cards; 2, 3 and 4 players without duplicates; draw per the rules | ☐ |
-| P-T2 | game.Hand evaluation: all categories, in-category comparison, kickers, ties, ace high/low, invalid straights | ☐ |
-| P-T3 | Full hand: phases, ante, betting, end by folds or showdown, chip conservation | ☐ |
-| P-T4 | Domain errors: out of turn/phase, bad stake, no chips, invalid or duplicate draw indices; state unchanged | ☐ |
-| P-T5 | Parser and replies: every message type, missing/invalid parameters, unknown action or ID | ☐ |
-| P-T6 | Permissions and privacy: impersonation rejected; others' cards hidden | ☐ |
-| P-T7 | TCP integration: real server, at least 2 test clients | ☐ |
-| P-T8 | Consecutive games (3 then 4 players) in one server process, no leftover state | ☐ |
-| P-T9 | Disconnect and cleanup: no hang, sockets and tasks closed | ☐ |
-| P-T10 | Extensions: NIO split/batched messages; multi-game isolation | ☐ |
+| P-T1 | Deck and deal: 52 unique cards; 2, 3 and 4 players without duplicates; draw per the rules | ☑ `DealerTest`, card/deck tests |
+| P-T2 | Hand evaluation: all categories, in-category comparison, kickers, ties, ace high/low, invalid straights | ☑ `HandTest` |
+| P-T3 | Full hand: phases, ante, betting, end by folds or showdown, chip conservation | ☑ `GameTest`, `RoundTest`, `BettingRoundTest`, `TurnOrderTest`, `SettlementTest`, `GameStateTest` |
+| P-T4 | Domain errors: out of turn/phase, bad stake, no chips, invalid or duplicate draw indices; state unchanged | ☑ `GameTest`, `RoundTest`, `GameConfigTest`, `PlayerTest` |
+| P-T5 | Parser and replies: every message type, missing/invalid parameters, unknown action or ID | ☑ `MessageTest`, `RequestTest`, `ServerMessagesTest`, `LineFramerTest` |
+| P-T6 | Permissions and privacy: impersonation rejected; others' cards hidden | ☑ `ServerGameTest`, `ServerSessionTest` |
+| P-T7 | TCP integration: real server, at least 2 test clients | ☑ `ServerGameTest`, `ServerSessionTest`, `ClientAppTest` (real client, real server) |
+| P-T8 | Consecutive games (3 then 4 players) in one server process, no leftover state | ☑ `ServerShowdownTest` (through draw and showdown), `ServerMultiGameTest` |
+| P-T9 | Disconnect and cleanup: no hang, sockets and tasks closed | ☑ `ServerSessionTest`, `ServerSlowClientTest`, `OutboxTest` |
+| P-T10 | Extensions: NIO split/batched messages; multi-game isolation | ☑ `ChannelLinesTest`, `OutboxTest` (partial writes), `LineFramerTest`, `ServerMultiGameTest` |
 
 Test rules: no sockets or manual input in model tests (P-T1–P-T4); fixed deck order or seeded `Random` instead of "lucky" shuffles; network tests have timeouts and release sockets and threads even when an assertion fails.
 
@@ -202,8 +233,8 @@ Test rules: no sockets or manual input in model tests (P-T1–P-T4); fixed deck 
 
 ## 7. Extensions
 
-- **P6, java.nio:** planned
-- **P7, multiple simultaneous games:** planned
+- **P6, java.nio: done.** Server and client use `ServerSocketChannel`/`SocketChannel` (blocking mode, no `Selector`). Partial reads, merged reads and split UTF-8 characters: `ChannelLines` + `LineFramer`; partial writes: `Outbox.writeFully` and `ClientApp.Link.send`. Tests: `ChannelLinesTest` (scripted byte chunks), `OutboxTest` (a channel that accepts 3 bytes per call, and one that sometimes accepts 0), `ServerSessionTest` (real TCP). Details in 4.2.
+- **P7, multiple simultaneous games: done.** Every game is a separate `GameTable` with its own engine, players, deck, pot, turn and lock. `ServerMultiGameTest.twoGamesMakeProgressSideBySide...` stops one game in the middle, moves in the other and returns, and shows that a disconnect in one game leaves the other unchanged; `manyGamesAtTheSameTimeEachKeepTheirOwnState` runs 8 games at once.
 
 ## 8. Assumptions and limitations
 
