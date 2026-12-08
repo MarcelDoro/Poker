@@ -204,6 +204,23 @@ public record Request(ClientAction action, String game, String player, Map<Strin
         return params;
     }
 
+    /**
+     * Checks that a request is valid for its action, and throws if it is not.
+     *
+     * <p>The checks run in the order and stop at the first problem</p>
+     *
+     * <p>It checks the form of the request only. Whether the game exists, whether it is the player's turn or whether
+     * a draw index is repeated is decided later by the server and the game engine.</p>
+     *
+     * @param action the client action
+     * @param game   the game id from the line, {@code -} or such as {@code g1}
+     * @param player the player id from the line, {@code -} or such as {@code p2}
+     * @param params the parameters of the request
+     * @throws ProtocolException with {@link ErrorCode#BAD_ID} if an id is malformed or not allowed for the action,
+     *                           {@link ErrorCode#UNKNOWN_PARAMETER} if the action does not take a parameter,
+     *                           {@link ErrorCode#MISSING_PARAMETER} if a required parameter is absent, or the
+     *                           code for a bad value if a value is out of range or has the wrong form
+     */
     private static void check(ClientAction action, String game, String player, Map<String, String> params) {
         if (!Syntax.isGameField(game)) {
             throw new ProtocolException(ErrorCode.BAD_ID, "bad game id: " + game);

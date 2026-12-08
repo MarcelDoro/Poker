@@ -145,6 +145,16 @@ public record Message(String game, String player, String action, Map<String, Str
         return new Message(fields[0], fields[1], fields[2], params);
     }
 
+    /**
+     * Validates the parameters and returns an immutable copy of them.
+     *
+     * <p>The copy keeps the order of the given parameters. Because it is a separate map, later changes to the
+     * caller's map do not affect the message. This is what makes {@code Message} really immutable.</p>
+     *
+     * @param params the parameters given by the caller
+     * @return an unmodifiable copy of {@code params} in the same order
+     * @throws IllegalArgumentException if a key is not a valid word or a value breaks the protocol syntax
+     */
     private static Map<String, String> freeze(Map<String, String> params) {
         Map<String, String> copy = new LinkedHashMap<>();
         for (Map.Entry<String, String> entry : params.entrySet()) {

@@ -43,7 +43,7 @@ public final class LineFramer {
      * @param length number of bytes to use
      * @return complete lines without the line ending, in order; possibly empty
      * @throws ProtocolException     with {@link ErrorCode#LINE_TOO_LONG} or {@link ErrorCode#BAD_SYNTAX}
-     *                               (invalid UTF-8); the framer is unusable afterwards
+     *                               (invalid UTF-8); the framer is unusable afterward
      * @throws IllegalStateException if an earlier call failed
      */
     public List<String> feed(byte[] data, int offset, int length) {

@@ -23,7 +23,7 @@ import java.util.concurrent.BlockingQueue;
  */
 final class Outbox {
 
-    private static final String CLOSE = new String("<close>");
+    private static final String CLOSE = "<close>";
 
     private final WritableByteChannel out;
     private final BlockingQueue<String> queue;
