@@ -113,7 +113,7 @@ Text, UTF-8, one message per line (`\n`). A message may arrive split across read
 Every line is `GAME PLAYER ACTION [KEY=VALUE ...]`. Before a client has ids it writes `-` in their place (`- - HELLO VERSION=1`, `- - CREATE NAME=Alice PLAYERS=3`, `g1 - JOIN NAME=Bob`). In server messages `-` in the player field means a public message for everybody; private messages (`HAND`) and replies carry the id of one player.
 The player ID sent by a client is checked against the connection it came from; it does not authorize a move for another player.
 
-The full table (direction, parameters and types, allowed phase, success reply, errors) is in [`docs/protocol.md`](docs/protocol.md).
+The full table (direction, parameters and types, allowed phase, success reply, errors) is in [`protocol.md`](protocol.md).
 Syntax errors are reported by the parser; well-formed but illegal moves (wrong turn, wrong phase, invalid stake or draw) come back from the engine as separate domain errors.
 
 ### 4.1 Disconnect policy
